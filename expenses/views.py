@@ -2,6 +2,8 @@ import math
 from decimal import Decimal
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.messages.views import SuccessMessageMixin
 from django.db.models import Avg, Count, F, Max, Q, Sum
 from django.db.models.functions import Coalesce
@@ -39,11 +41,13 @@ def parse_number(text, default=0, number_type=float):
     return value
 
 
-class ExpenseListView(DataMixin, ListView):
+class ExpenseListView(LoginRequiredMixin, DataMixin, ListView):
     """Список расходов с поиском, фильтрами, сортировкой и страницами.
 
     Число расходов на странице (5) задает примесь DataMixin,
-    разбивку на страницы делает сам ListView.
+    разбивку на страницы делает сам ListView. Список доступен только
+    после входа (LoginRequiredMixin) и содержит только расходы,
+    которые пользователь может видеть (свои; менеджеру — все).
     """
 
     model = Expense
@@ -52,13 +56,15 @@ class ExpenseListView(DataMixin, ListView):
     context_object_name = "expenses"
     title_page = "Расходы"
     extra_context = {
-        "page_description": "Поиск, отбор и сортировка расходов всех поездок.",
+        "page_description": "Поиск, отбор и сортировка ваших расходов.",
     }
 
     def get_queryset(self):
         # Форма проверяет параметры из адреса. Без параметров форма
         # не связана с данными (is_bound = False): это первое открытие.
-        self.filter_form = ExpenseFilterForm(self.request.GET or None)
+        self.filter_form = ExpenseFilterForm(
+            self.request.GET or None, user=self.request.user
+        )
         # Проверяем форму один раз и запоминаем результат.
         self.filter_valid = (
             self.filter_form.is_bound and self.filter_form.is_valid()
@@ -71,8 +77,10 @@ class ExpenseListView(DataMixin, ListView):
         query = filters.get("q")
         sort = filters.get("sort") or DEFAULT_SORT
 
-        # Поездку и плательщика берем тем же запросом, что и расходы.
-        found = Expense.objects.with_relations()
+        # Сначала ограничиваем выборку правами пользователя, потом
+        # фильтры: никакой параметр адреса не добавит чужие расходы.
+        # Поездку, плательщика и автора берем тем же запросом.
+        found = Expense.objects.visible_to(self.request.user).with_relations()
         # Фильтры применяются только после успешной проверки формы.
         if trip:
             found = found.for_trip(trip.pk)
@@ -109,8 +117,13 @@ class ExpenseListView(DataMixin, ListView):
         return context
 
 
-class ExpenseDetailView(DataMixin, DetailView):
-    """Карточка расхода. Нет такого расхода — страница 404."""
+class ExpenseDetailView(LoginRequiredMixin, DataMixin, DetailView):
+    """Карточка расхода.
+
+    Чужой расход не попадает в get_queryset(), поэтому по прямой
+    ссылке DetailView его не находит и отвечает 404, как и на
+    несуществующий номер.
+    """
 
     model = Expense
     template_name = "expenses/expense_detail.html"
@@ -119,8 +132,8 @@ class ExpenseDetailView(DataMixin, DetailView):
     pk_url_kwarg = "expense_id"
 
     def get_queryset(self):
-        # Поездку и плательщика загружаем тем же запросом.
-        return Expense.objects.with_relations()
+        # Только доступные расходы; связанные записи — тем же запросом.
+        return Expense.objects.visible_to(self.request.user).with_relations()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -133,7 +146,9 @@ class ExpenseDetailView(DataMixin, DetailView):
         )
 
 
-class ExpenseCreateView(DataMixin, SuccessMessageMixin, CreateView):
+class ExpenseCreateView(
+    LoginRequiredMixin, DataMixin, SuccessMessageMixin, CreateView
+):
     """Новый расход. С адреса ?trip=<номер> поездка уже выбрана.
 
     Форма, ее проверки (даты, участники, дубликаты) и шаблон остались
@@ -169,13 +184,21 @@ class ExpenseCreateView(DataMixin, SuccessMessageMixin, CreateView):
         self.trip = self.get_trip()
         return super().post(request, *args, **kwargs)
 
+    def form_valid(self, form):
+        # Автор расхода — тот, кто вошел, а не значение из браузера:
+        # поля owner в форме нет, его нельзя подменить в POST.
+        form.instance.owner = self.request.user
+        return super().form_valid(form)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         return self.get_mixin_context(context, trip=self.trip)
 
 
-class ExpenseUpdateView(DataMixin, SuccessMessageMixin, UpdateView):
-    """Редактирование расхода. Нет такого расхода — страница 404."""
+class ExpenseUpdateView(
+    LoginRequiredMixin, DataMixin, SuccessMessageMixin, UpdateView
+):
+    """Редактирование расхода. Чужой или несуществующий — 404."""
 
     model = Expense
     form_class = ExpenseForm
@@ -186,21 +209,31 @@ class ExpenseUpdateView(DataMixin, SuccessMessageMixin, UpdateView):
     success_message = "Изменения сохранены."
 
     def get_queryset(self):
-        return Expense.objects.select_related("trip")
+        # Свои расходы; менеджеру с правом change_expense — любые.
+        return Expense.objects.editable_by(self.request.user).select_related(
+            "trip"
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         return self.get_mixin_context(context, trip=self.object.trip)
 
 
+@login_required
 @require_POST
 def expense_cancel(request, expense_id):
     """Отмена расхода: меняется статус, запись не удаляется.
 
+    login_required стоит снаружи: гостя сначала отправляем на вход.
     Только POST: открыть адрес в браузере (GET) — ответ 405.
-    Уже отмененный расход не найдется среди действующих — ответ 404.
+    Уже отмененный или чужой расход не найдется в выборке — ответ 404.
+    Чужой расход может отменить только тот, у кого есть право
+    expenses.cancel_expense.
     """
-    expense = get_object_or_404(Expense.objects.active(), pk=expense_id)
+    expense = get_object_or_404(
+        Expense.objects.cancellable_by(request.user).active(),
+        pk=expense_id,
+    )
     expense.cancel()
     messages.success(
         request,
