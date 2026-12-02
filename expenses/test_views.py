@@ -44,8 +44,9 @@ class ClassBasedViewsTests(ProjectDataMixin, TestCase):
                 view = response.resolver_match.func.view_class
                 self.assertIs(view, view_class)
                 self.assertTrue(issubclass(view, base_class))
-                # Примесь стоит первой в списке наследования.
-                self.assertIs(view.__mro__[1], DataMixin)
+                # Примесь стоит раньше основного класса представления.
+                mro = view.__mro__
+                self.assertLess(mro.index(DataMixin), mro.index(base_class))
 
     def test_titles_from_mixin(self):
         titles = {
@@ -77,7 +78,7 @@ class ClassBasedViewsTests(ProjectDataMixin, TestCase):
 
     def test_list_extra_context(self):
         response = self.client.get("/expenses/")
-        self.assertContains(response, "Поиск, отбор и сортировка расходов")
+        self.assertContains(response, "Поиск, отбор и сортировка ваших")
         self.assertEqual(response.context["paginator"].per_page, 5)
         self.assertTrue(response.context["is_paginated"])
         self.assertEqual(len(response.context["expenses"]), 5)

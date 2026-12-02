@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
 from db.testing import ProjectDataMixin
@@ -35,8 +36,9 @@ class HomepageTests(ProjectDataMixin, TestCase):
         self.assertContains(response, "Отмененных расходов: 1")
 
     def test_index_queries(self):
-        # Сводка, поездки, участники и число поездок для меню.
-        with self.assertNumQueries(4):
+        # Сводка, поездки, участники и число поездок для меню
+        # плюс сессия, пользователь и его права (ПР14).
+        with self.assertNumQueries(8):
             self.client.get("/")
 
     def test_static_files(self):
@@ -58,6 +60,10 @@ class HomepageTests(ProjectDataMixin, TestCase):
 
 class EmptyDatabaseTests(TestCase):
     """Пустая база: страницы открываются и показывают нули."""
+
+    def setUp(self):
+        user = get_user_model().objects.create_user("new", name="Новый")
+        self.client.force_login(user)
 
     def test_pages_without_data(self):
         response = self.client.get("/")
