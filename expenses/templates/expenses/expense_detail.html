@@ -1,73 +1,57 @@
 {% extends "base.html" %}
 
-{% block title %}
-    {% if expense %}
-        {{ expense.title }} – Сервис расходов поездки
-    {% else %}
-        Расход не найден – Сервис расходов поездки
-    {% endif %}
-{% endblock %}
-
 {% block content %}
-    {% if expense %}
-        <div class="card">
-            <div class="card-body">
-                <h1 class="card-title h3">
-                    {{ expense.title }}
-                    {% include "expenses/includes/status_badge.html" %}
-                </h1>
-                {% if expense.is_cancelled %}
-                    <p class="text-body-secondary">Расход отменен и не входит в итоги поездки и расчет долгов.</p>
+    <div class="card">
+        <div class="card-body">
+            <h1 class="card-title h3">
+                {{ expense.title }}
+                {% include "expenses/includes/status_badge.html" %}
+            </h1>
+            {% if expense.is_cancelled %}
+                <p class="text-body-secondary">Расход отменен и не входит в итоги поездки и расчет долгов.</p>
+            {% endif %}
+            <p class="card-text">
+                <strong>Поездка:</strong>
+                <a href="{{ expense.trip.get_absolute_url }}">
+                    {{ expense.trip.name }}
+                </a>
+            </p>
+            <p class="card-text">
+                <strong>Сумма:</strong> {{ expense.amount|floatformat:"2g" }} ₽
+                {% include "expenses/includes/category_badge.html" %}
+            </p>
+            <p class="card-text">
+                <strong>Дата:</strong> {{ expense.expense_date|date:"d.m.Y" }}
+            </p>
+            <p class="card-text">
+                <strong>Оплатил:</strong> {{ expense.payer.name }}
+            </p>
+            <p class="card-text">
+                <strong>Делится между:</strong>
+                {% for person in shares %}{{ person.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                (по {{ share|floatformat:"2g" }} ₽ с каждого)
+            </p>
+            <div class="mb-3">
+                <strong>Фото чека:</strong>
+                {% if expense.receipt %}
+                    <div class="mt-2">
+                        <a href="{{ expense.receipt.url }}" target="_blank">
+                            <img src="{{ expense.receipt.url }}" alt="Чек: {{ expense.title }}" class="img-fluid img-thumbnail receipt-image">
+                        </a>
+                    </div>
+                {% else %}
+                    <span class="text-body-secondary">чек не приложен</span>
                 {% endif %}
-                <p class="card-text">
-                    <strong>Поездка:</strong>
-                    <a href="{{ expense.trip.get_absolute_url }}">
-                        {{ expense.trip.name }}
-                    </a>
-                </p>
-                <p class="card-text">
-                    <strong>Сумма:</strong> {{ expense.amount|floatformat:"2g" }} ₽
-                    {% include "expenses/includes/category_badge.html" %}
-                </p>
-                <p class="card-text">
-                    <strong>Дата:</strong> {{ expense.expense_date|date:"d.m.Y" }}
-                </p>
-                <p class="card-text">
-                    <strong>Оплатил:</strong> {{ expense.payer.name }}
-                </p>
-                <p class="card-text">
-                    <strong>Делится между:</strong>
-                    {% for person in shares %}{{ person.name }}{% if not forloop.last %}, {% endif %}{% endfor %}
-                    (по {{ share|floatformat:"2g" }} ₽ с каждого)
-                </p>
-                <div class="mb-3">
-                    <strong>Фото чека:</strong>
-                    {% if expense.receipt %}
-                        <div class="mt-2">
-                            <a href="{{ expense.receipt.url }}" target="_blank">
-                                <img src="{{ expense.receipt.url }}" alt="Чек: {{ expense.title }}" class="img-fluid img-thumbnail receipt-image">
-                            </a>
-                        </div>
-                    {% else %}
-                        <span class="text-body-secondary">чек не приложен</span>
-                    {% endif %}
-                </div>
-                <div class="d-flex flex-wrap gap-2">
-                    <a href="{% url 'expenses:update' expense.id %}" class="btn btn-primary">Изменить</a>
-                    {% if not expense.is_cancelled %}
-                        {% include "expenses/includes/cancel_form.html" %}
-                    {% endif %}
-                    <a href="{% url 'expenses:list' %}" class="btn btn-outline-secondary">
-                        ← к списку расходов
-                    </a>
-                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'expenses:update' expense.id %}" class="btn btn-primary">Изменить</a>
+                {% if not expense.is_cancelled %}
+                    {% include "expenses/includes/cancel_form.html" %}
+                {% endif %}
+                <a href="{% url 'expenses:list' %}" class="btn btn-outline-secondary">
+                    ← к списку расходов
+                </a>
             </div>
         </div>
-    {% else %}
-        <h1 class="text-danger">Расход не найден</h1>
-        <p>Расход с указанным номером отсутствует.</p>
-        <a href="{% url 'expenses:list' %}" class="btn btn-outline-secondary">
-            ← к списку расходов
-        </a>
-    {% endif %}
+    </div>
 {% endblock %}

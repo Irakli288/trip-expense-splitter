@@ -5,11 +5,21 @@ from . import views
 app_name = "expenses"
 
 urlpatterns = [
-    path("", views.expenses, name="list"),
+    # Классовые представления подключаются через as_view().
+    path("", views.ExpenseListView.as_view(), name="list"),
     path("statistics/", views.statistics, name="statistics"),
     # Постоянный адрес create/ стоит раньше адресов с номером расхода.
-    path("create/", views.expense_create, name="create"),
-    path("<int:expense_id>/", views.expense_detail, name="detail"),
-    path("<int:expense_id>/edit/", views.expense_update, name="update"),
+    path("create/", views.ExpenseCreateView.as_view(), name="create"),
+    path(
+        "<int:expense_id>/",
+        views.ExpenseDetailView.as_view(),
+        name="detail",
+    ),
+    path(
+        "<int:expense_id>/edit/",
+        views.ExpenseUpdateView.as_view(),
+        name="update",
+    ),
+    # Отмена осталась функцией: она только меняет статус по POST.
     path("<int:expense_id>/cancel/", views.expense_cancel, name="cancel"),
 ]
