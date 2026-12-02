@@ -130,6 +130,12 @@ View-функции больше не собирают HTML-строки: они
 | `/expenses/<int:expense_id>/edit/` | `expenses:update` | `expenses.views.ExpenseUpdateView` (UpdateView) | `expenses/expense_form.html` |
 | `/expenses/<int:expense_id>/cancel/` | `expenses:cancel` | `expenses.views.expense_cancel` (только POST) | перенаправление на страницу расхода |
 | `/media/...` | — | раздача загруженных файлов при `DEBUG` | — |
+| `/users/register/` | `users:register` | `users.views.RegisterView` (CreateView) | `registration/register.html` |
+| `/users/register/done/` | `users:register_done` | `users.views.RegisterDoneView` | `registration/register_done.html` |
+| `/users/login/`, `/users/logout/` | `users:login`, `users:logout` | `LoginView`, `LogoutView` (только POST) | `registration/login.html` |
+| `/users/profile/` | `users:profile` | `users.views.ProfileUpdateView` (UpdateView) | `registration/profile.html` |
+| `/users/password-change/` (+ `done/`) | `users:password_change` | `PasswordChangeView` | `registration/password_change_*.html` |
+| `/users/password-reset/` (+ `done/`, `<uidb64>/<token>/`, `complete/`) | `users:password_reset` и др. | `PasswordReset*View` | `registration/password_reset_*.html` |
 | `/admin/` | `admin:index` | админка Django | шаблоны `django.contrib.admin` |
 
 Маршрутизация двухуровневая: корневой `splitter/urls.py` подключает
@@ -817,6 +823,76 @@ POST-форма с `{% csrf_token %}`. Открыть адрес отмены в
 - папка `media/` в `.gitignore`: загруженные файлы не попадают в Git;
 - в админке поле есть в группе «Статус и чек».
 
+## Пользователи и разграничение доступа (ПР14)
+
+### Модель пользователя
+
+Приложение `users`, модель `users.User(AbstractUser)` с дополнительным
+полем `name` (имя для отображения), `REQUIRED_FIELDS = ["email", "name"]`.
+В настройках `AUTH_USER_MODEL = "users.User"`, связи с пользователем
+объявляются через `settings.AUTH_USER_MODEL`. Админка — `CustomUserAdmin`
+на основе `UserAdmin`: поле `name` в `fieldsets` и `add_fieldsets`,
+поиск по логину, имени и почте и встроенный список расходов пользователя.
+
+У расхода появился автор `Expense.owner` (`ForeignKey` на пользователя,
+`PROTECT`). Его назначает представление (`form.instance.owner =
+request.user`), в форме этого поля нет. Миграции: `users/0001_initial`
+и `expenses/0004_expense_owner_and_cancel_permission` (автор и свое право
+`cancel_expense`). Замена модели пользователя требует новой базы:
+
+```bash
+python manage.py migrate
+python manage.py createsuperuser          # логин, почта, имя, пароль
+python -m db.import_sqlite_to_orm         # автор перенесенных расходов — первый суперпользователь
+```
+
+### Вход, выход, регистрация, профиль
+
+- вход и выход — стандартные `LoginView` и `LogoutView`; форма входа
+  `LoginForm` наследует `AuthenticationForm` (подписи и сообщение);
+  выход — POST-форма с CSRF-токеном в меню;
+- `LOGIN_URL = "users:login"`, `LOGIN_REDIRECT_URL` и
+  `LOGOUT_REDIRECT_URL` — главная;
+- регистрация — `RegisterView(CreateView)` с `CustomUserCreationForm`
+  (`UserCreationForm` + имя и почта; свои проверки `clean_name()` и
+  `clean_email()` — почта не должна быть занята), затем страница
+  «Регистрация завершена»;
+- профиль — `ProfileUpdateView(LoginRequiredMixin, UpdateView)`,
+  `get_object()` возвращает `request.user`; меняются только имя и почта,
+  логин показан только для чтения;
+- меню показывает имя, бейдж «Менеджер», ссылки «Мой профиль»,
+  «Сменить пароль» и кнопку «Выйти» или ссылки «Войти» и «Регистрация».
+
+### Пароли и почта
+
+Смена пароля — `PasswordChangeView`, восстановление — цепочка
+`PasswordResetView` → письмо → `PasswordResetConfirmView` →
+`PasswordResetCompleteView`. Письмо строится по шаблонам
+`registration/password_reset_email.html` и `password_reset_subject.txt`.
+Почта настроена на файловый бэкенд: письма сохраняются в `sent_emails/`
+(папка в `.gitignore`).
+
+### Кто что может
+
+| Действие | Гость | Пользователь | Менеджер (группа с `view_expense`, `change_expense`) |
+|---|---|---|---|
+| главная, поездки, расчет, статистика | да | да | да |
+| список и карточка расходов | вход | только свои | все |
+| добавить расход | вход | да, автор — он сам | да |
+| изменить расход | вход | только свой | любой |
+| отменить расход | вход | только свой | любой, если есть право `expenses.cancel_expense` |
+
+Ограничение сделано на сервере: `LoginRequiredMixin` в классах,
+`@login_required` у функции отмены и выборки
+`Expense.objects.visible_to(user)`, `editable_by(user)`,
+`cancellable_by(user)` в `get_queryset()`. Чужой расход в выборку
+не попадает, поэтому по прямому адресу отвечает 404. В шаблонах кнопки
+«Изменить» и «Отменить» и ссылки на чужие расходы скрыты — это только
+удобство. В фильтре списка остались только поездки, где у пользователя
+есть видимые ему расходы. Обработчик контекста
+`users.context_processors.navigation_context` передает во все шаблоны
+`is_manager`.
+
 ## Классовые представления (ПР13)
 
 Страницы списков, карточек и форм переведены с функций (FBV) на классы
@@ -997,9 +1073,18 @@ trip-expense-splitter/
 ├── templates/              # шаблоны уровня проекта
 │   ├── base.html
 │   ├── 404.html
+│   ├── registration/       # страницы входа, регистрации, профиля и паролей, письмо (ПР14)
 │   └── includes/
 │       ├── navigation.html
 │       └── pagination.html # навигация по страницам списков (ПР13)
+├── users/                  # Django-приложение: пользователи (ПР14)
+│   ├── models.py           # User(AbstractUser) с полем name
+│   ├── forms.py            # вход, регистрация, профиль, пароли
+│   ├── views.py            # RegisterView, RegisterDoneView, ProfileUpdateView
+│   ├── urls.py             # вход, выход, пароли, регистрация, профиль
+│   ├── admin.py            # CustomUserAdmin и расходы пользователя
+│   ├── context_processors.py   # is_manager для меню
+│   └── tests.py
 ├── homepage/               # Django-приложение: главная и статика
 │   ├── static/homepage/
 │   │   ├── css/style.css
@@ -1145,6 +1230,11 @@ trip-expense-splitter/
   `DetailView` (в том числе по `slug`), `CreateView`, `UpdateView`,
   пагинация средствами `ListView`, дополнительный контекст,
   примесь `DataMixin` с заголовками страниц и общей пагинацией.
+- **ПР14** — пользователи: модель `users.User` на `AbstractUser`,
+  вход и выход, регистрация, профиль, смена и восстановление пароля
+  с письмом через файловый почтовый бэкенд, автор расхода, доступ
+  к расходам только автору, группа менеджеров и свое право
+  `cancel_expense`.
 
 ## Требования
 
@@ -1206,7 +1296,7 @@ python main.py
 
 ```bash
 pytest -v                  # тесты предметной области (ПР1–ПР3) и базы ПР7
-python manage.py test      # тесты моделей, страниц, админки, форм и CBV (ПР5–ПР13)
+python manage.py test      # тесты моделей, страниц, админки, форм, CBV и пользователей (ПР5–ПР14)
 ```
 
 Тесты проверяют создание объектов и значения атрибутов, методы и `__str__`
@@ -1239,6 +1329,13 @@ POST без CSRF-токена и загрузку фото чека (карти�
 и то, что они не перетекают между страницами, пагинацию списков
 расходов и поездок, сохранение фильтров в ссылках страниц, обработку
 неверного номера страницы и работу форм через `CreateView`/`UpdateView`.
+Тесты ПР14 (`users/tests.py`) проверяют модель пользователя и хеш
+пароля, регистрацию и ее ошибки, вход, выход (только POST) и `next`,
+профиль (только свои данные, логин не меняется), смену пароля,
+восстановление пароля по письму и неизвестную почту, перенаправление
+гостя на вход, 404 на чужие расходы (просмотр, изменение, отмена),
+назначение автора сервером, права группы менеджеров и свое право
+`cancel_expense`, добавленное и снятое из кода, и админку пользователей.
 
 ## Проверка качества кода
 
@@ -1254,7 +1351,7 @@ flake8 . --extend-exclude=venv
 На следующих этапах планируется:
 
 - формы для создания поездок и участников на сайте;
-- реализация пользователей, регистрации и разграничения доступа к поездкам;
+- создание поездок пользователями и доступ участников к общей поездке;
 - разработка REST API;
 - контейнеризация приложения в Docker;
 - настройка CI/CD и автоматических тестов.

@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "homepage",
     "trips",
     "expenses",
+    "users",
 ]
 
 MIDDLEWARE = [
@@ -82,6 +83,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "splitter.context_processors.site",
+                "users.context_processors.navigation_context",
             ],
         },
     },
@@ -143,6 +145,29 @@ STATIC_URL = "static/"
 # отдельно от статических файлов приложения и не попадают в Git.
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Пользователи (ПР14)
+# https://docs.djangoproject.com/en/5.2/topics/auth/customizing/
+
+# Своя модель пользователя вместо django.contrib.auth.models.User.
+AUTH_USER_MODEL = "users.User"
+
+# Куда отправлять гостя, которому нужна страница только для своих,
+# и куда вести после входа и выхода (имена маршрутов).
+LOGIN_URL = "users:login"
+LOGIN_REDIRECT_URL = "homepage:index"
+LOGOUT_REDIRECT_URL = "homepage:index"
+
+
+# Почта (ПР14)
+# https://docs.djangoproject.com/en/5.2/topics/email/
+
+# Письма не уходят в сеть, а сохраняются файлами в папку sent_emails/.
+# Так можно проверить восстановление пароля без почтового сервера.
+EMAIL_BACKEND = "django.core.mail.backends.filebased.EmailBackend"
+EMAIL_FILE_PATH = BASE_DIR / "sent_emails"
+DEFAULT_FROM_EMAIL = "splitter@example.com"
+
 
 # Тип первичного ключа по умолчанию
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

@@ -5,7 +5,13 @@ Django работает с db.sqlite3 (настройка DATABASES), табли
 создает команда migrate. Порядок запуска из корня проекта:
 
     python manage.py migrate
+    python manage.py createsuperuser
     python -m db.import_sqlite_to_orm
+
+С ПР14 у каждого расхода есть автор (пользователь сайта). В старой
+базе пользователей нет, поэтому перенесенные расходы получают автором
+первого суперпользователя: он видит все расходы и может передать
+их другим пользователям в админке.
 
 Номера записей сохраняются, поэтому связи между поездками, участниками
 и расходами не теряются. Запускать можно повторно: совпадающие записи
@@ -53,8 +59,27 @@ def money(value):
     return Decimal(str(value)).quantize(Decimal("0.01"))
 
 
-def transfer(source_db=SOURCE_DB):
+def default_owner():
+    """Автор перенесенных расходов: первый суперпользователь."""
+    from django.contrib.auth import get_user_model
+
+    owner = (
+        get_user_model().objects.filter(is_superuser=True)
+        .order_by("pk").first()
+    )
+    if owner is None:
+        raise RuntimeError(
+            "Нет суперпользователя. Сначала выполните "
+            "python manage.py createsuperuser."
+        )
+    return owner
+
+
+def transfer(source_db=SOURCE_DB, owner=None):
     """Переносит записи через ORM и возвращает, сколько чего в базе Django.
+
+    owner — пользователь, который станет автором перенесенных расходов
+    (по умолчанию первый суперпользователь).
 
     Сначала поездки, потом участники, потом расходы: каждая следующая
     таблица ссылается на предыдущие. Все делается в одной транзакции,
@@ -67,6 +92,8 @@ def transfer(source_db=SOURCE_DB):
     from trips.models import Participant, Trip
 
     rows = read_source(source_db)
+    if owner is None:
+        owner = default_owner()
     shares = {}
     for row in rows["shares"]:
         shares.setdefault(row["expense_id"], []).append(row["participant_id"])
@@ -97,6 +124,7 @@ def transfer(source_db=SOURCE_DB):
                     "category": row["category"],
                     "expense_date": date.fromisoformat(row["expense_date"]),
                     "payer_id": row["payer_id"],
+                    "owner": owner,
                 },
             )
             # set() заменяет список участников расхода целиком.

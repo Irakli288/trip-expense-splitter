@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-5">
+            <h1 class="h3 mb-3">{{ title }}</h1>
+            {% if next and not user.is_authenticated %}
+                <div class="alert alert-info">Эта страница доступна только после входа.</div>
+            {% endif %}
+            <form method="post" class="card card-body auth-form" novalidate>
+                {% csrf_token %}
+                {% include "registration/includes/form_fields.html" %}
+                {# Адрес, куда вернуться после входа (если вход потребовала другая страница). #}
+                <input type="hidden" name="next" value="{{ next }}">
+                <button type="submit" class="btn btn-primary w-100">Войти</button>
+                <div class="mt-3 text-center">
+                    <a href="{% url 'users:password_reset' %}">Забыли пароль?</a>
+                </div>
+            </form>
+            <p class="text-center mt-3">
+                Еще нет учетной записи?
+                <a href="{% url 'users:register' %}">Зарегистрироваться</a>
+            </p>
+        </div>
+    </div>
+{% endblock %}

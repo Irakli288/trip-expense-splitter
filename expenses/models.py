@@ -8,6 +8,7 @@
 
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator, MinValueValidator
 from django.db import models
@@ -49,13 +50,46 @@ class ExpenseQuerySet(models.QuerySet):
         )
 
     def with_relations(self):
-        """Поездка и плательщик тем же запросом (без N+1 в списках)."""
-        return self.select_related("trip", "payer")
+        """Поездка, плательщик и автор тем же запросом (без N+1)."""
+        return self.select_related("trip", "payer", "owner")
+
+    def visible_to(self, user):
+        """Расходы, которые пользователь может смотреть.
+
+        Обычный пользователь видит только расходы, которые добавил сам.
+        Менеджер (право expenses.view_expense, например через группу)
+        и суперпользователь видят все. Гость не видит ничего.
+        """
+        return self._for_user(user, "expenses.view_expense")
+
+    def editable_by(self, user):
+        """Расходы, которые пользователь может изменять."""
+        return self._for_user(user, "expenses.change_expense")
+
+    def cancellable_by(self, user):
+        """Расходы, которые пользователь может отменить."""
+        return self._for_user(user, "expenses.cancel_expense")
+
+    def _for_user(self, user, permission):
+        if not user.is_authenticated:
+            return self.none()
+        if user.has_perm(permission):
+            return self
+        return self.filter(owner=user)
 
 
 class Expense(models.Model):
     """Трата в поездке: сколько, на что, кто заплатил и на кого делится."""
 
+    # Кто добавил расход на сайте. Его назначает представление
+    # (request.user), в форме этого поля нет. Пользователя, у которого
+    # есть расходы, удалить нельзя (PROTECT): расходы остались бы ничьими.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="expenses",
+        verbose_name="автор",
+    )
     # Удалили поездку — удаляются и ее расходы.
     trip = models.ForeignKey(
         Trip,
@@ -136,6 +170,11 @@ class Expense(models.Model):
         ordering = ["expense_date", "pk"]
         verbose_name = "расход"
         verbose_name_plural = "расходы"
+        # Свое право вдобавок к стандартным add/change/delete/view.
+        # Полное имя для проверки: expenses.cancel_expense.
+        permissions = [
+            ("cancel_expense", "Может отменять любые расходы"),
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=Q(amount__gt=0),

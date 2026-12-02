@@ -58,6 +58,7 @@
                 <th>Расход</th>
                 <th>Поездка</th>
                 <th>Оплатил</th>
+                {% if is_manager %}<th>Добавил</th>{% endif %}
                 <th>Категория</th>
                 <th class="text-end">Сумма</th>
                 <th class="text-end">Действия</th>
@@ -79,18 +80,16 @@
                         </a>
                     </td>
                     <td>{{ expense.payer.name }}</td>
+                    {% if is_manager %}<td>{{ expense.owner }}</td>{% endif %}
                     <td>{% include "expenses/includes/category_badge.html" %}</td>
                     <td class="text-end">{{ expense.amount|floatformat:"2g" }} ₽</td>
                     <td class="text-end text-nowrap">
-                        <a href="{% url 'expenses:update' expense.id %}" class="btn btn-sm btn-outline-primary">Изменить</a>
-                        {% if not expense.is_cancelled %}
-                            {% include "expenses/includes/cancel_form.html" %}
-                        {% endif %}
+                        {% include "expenses/includes/actions.html" with small=True %}
                     </td>
                 </tr>
             {% empty %}
                 <tr>
-                    <td colspan="7">Расходы не найдены.</td>
+                    <td colspan="8">Расходы не найдены.</td>
                 </tr>
             {% endfor %}
         </tbody>

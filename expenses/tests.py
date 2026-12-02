@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.contrib.auth.models import User
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
@@ -28,6 +28,7 @@ class ExpenseModelTests(ProjectDataMixin, TestCase):
             Expense.objects.create(
                 trip_id=1, title="Ошибка", amount=0,
                 expense_date=date(2026, 11, 3), payer_id=1,
+                owner=self.owner,
             )
 
     def test_unknown_category(self):
@@ -35,6 +36,7 @@ class ExpenseModelTests(ProjectDataMixin, TestCase):
             Expense.objects.create(
                 trip_id=1, title="Ошибка", amount=10, category="казино",
                 expense_date=date(2026, 11, 3), payer_id=1,
+                owner=self.owner,
             )
 
     def test_payer_from_other_trip(self):
@@ -50,6 +52,7 @@ class ExpenseModelTests(ProjectDataMixin, TestCase):
             trip_id=1, title="Такси", amount=Decimal("900"),
             category=Category.TRANSPORT,
             expense_date=date(2026, 11, 6), payer_id=3,
+            owner=self.owner,
         )
         expense.split_between.set([1, 3])
         self.assertEqual(expense.get_share(), 450)
@@ -198,12 +201,14 @@ class ExpensePagesTests(ProjectDataMixin, TestCase):
     def test_query_counts(self):
         """Запросов столько же при любом числе расходов на странице.
 
-        Один из запросов — число поездок для меню.
+        Один из запросов — число поездок для меню. С ПР14 к каждой
+        странице вошедшего пользователя добавляются 4 запроса: сессия,
+        пользователь и его права (свои и групп) для бейджа «Менеджер».
         """
         pages = {
-            "/expenses/": 5,
-            "/expenses/1/": 3,
-            "/expenses/statistics/": 8,
+            "/expenses/": 9,
+            "/expenses/1/": 7,
+            "/expenses/statistics/": 12,
         }
         for url, count in pages.items():
             with self.subTest(url=url), self.assertNumQueries(count):
@@ -274,8 +279,8 @@ class AdminTests(ProjectDataMixin, TestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        cls.admin = User.objects.create_superuser(
-            "admin", "admin@example.com", "admin-password"
+        cls.admin = get_user_model().objects.create_superuser(
+            "admin", "admin@example.com", "admin-password", name="Админ"
         )
 
     def setUp(self):
@@ -311,15 +316,19 @@ class AdminTests(ProjectDataMixin, TestCase):
         self.assertContains(response, 'href="/trips/poezdka-v-kazan/"')
 
     def test_list_queries_do_not_grow(self):
-        """Поездка и плательщик берутся одним запросом со списком."""
-        with self.assertNumQueries(8):
+        """Поездка, плательщик и автор берутся одним запросом со списком.
+
+        Девятый запрос (с ПР14) — список пользователей для фильтра «автор».
+        """
+        with self.assertNumQueries(9):
             self.client.get("/admin/expenses/expense/")
         for number in range(10):
             Expense.objects.create(
                 trip_id=1, title=f"Такси {number}", amount=Decimal("300"),
                 expense_date=date(2026, 11, 4), payer_id=2,
+                owner=self.owner,
             )
-        with self.assertNumQueries(8):
+        with self.assertNumQueries(9):
             self.client.get("/admin/expenses/expense/")
 
     def test_cancel_and_restore_actions(self):

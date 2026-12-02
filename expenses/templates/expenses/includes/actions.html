@@ -1,0 +1,10 @@
+{# Кнопки показываем только тем, кому действие разрешено. #}
+{# Это лишь удобство: запрет на сервере делают get_queryset() представлений. #}
+{% if expense.owner_id == user.id or perms.expenses.change_expense %}
+    <a href="{% url 'expenses:update' expense.id %}" class="btn {% if small %}btn-sm btn-outline-primary{% else %}btn-primary{% endif %}">Изменить</a>
+{% endif %}
+{% if not expense.is_cancelled %}
+    {% if expense.owner_id == user.id or perms.expenses.cancel_expense %}
+        {% include "expenses/includes/cancel_form.html" %}
+    {% endif %}
+{% endif %}

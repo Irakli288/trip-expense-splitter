@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import RestrictedError
@@ -129,6 +130,10 @@ class TripModelTests(ProjectDataMixin, TestCase):
 
 class TransferTests(TestCase):
     def test_transfer_keeps_ids_and_links(self):
+        # Автором перенесенных расходов станет первый суперпользователь.
+        admin = get_user_model().objects.create_superuser(
+            "admin", "admin@example.com", "admin-password", name="Админ"
+        )
         with tempfile.TemporaryDirectory() as folder:
             source_db = Path(folder) / "source.sqlite"
             import_json.main(source_db)
@@ -146,6 +151,14 @@ class TransferTests(TestCase):
             list(expense.split_between.values_list("pk", flat=True)), [2, 3]
         )
         self.assertEqual(Trip.objects.get(pk=1).budget, 60000)
+        self.assertEqual(expense.owner, admin)
+
+    def test_transfer_needs_superuser(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source_db = Path(folder) / "source.sqlite"
+            import_json.main(source_db)
+            with self.assertRaises(RuntimeError):
+                import_sqlite_to_orm.transfer(source_db)
 
     def test_missing_source(self):
         with self.assertRaises(FileNotFoundError):
@@ -249,10 +262,11 @@ class TripPagesTests(ProjectDataMixin, TestCase):
         Один из запросов на каждой странице — число поездок для меню.
         """
         pages = {
-            # Поездки, их общее число для пагинатора и число для меню.
-            "/trips/": 3,
-            "/trips/poezdka-v-kazan/": 5,
-            "/trips/poezdka-v-kazan/settlement/": 5,
+            # Поездки, их общее число для пагинатора и число для меню;
+            # с ПР14 еще 4: сессия, пользователь и его права.
+            "/trips/": 7,
+            "/trips/poezdka-v-kazan/": 9,
+            "/trips/poezdka-v-kazan/settlement/": 9,
         }
         for url, count in pages.items():
             with self.subTest(url=url), self.assertNumQueries(count):

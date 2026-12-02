@@ -17,6 +17,13 @@ class ExpenseAdminForm(forms.ModelForm):
         model = Expense
         fields = "__all__"
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Если автора не выбрали, им станет тот, кто сохраняет
+        # (см. ExpenseAdmin.save_model).
+        if "owner" in self.fields:
+            self.fields["owner"].required = False
+
     def clean(self):
         data = super().clean()
         trip = data.get("trip")
@@ -45,6 +52,7 @@ class ExpenseAdmin(admin.ModelAdmin):
         "expense_date",
         "large",
         "status",
+        "owner",
     ]
     list_display_links = ["title"]
     # Статус можно менять прямо в списке.
@@ -54,13 +62,14 @@ class ExpenseAdmin(admin.ModelAdmin):
         "category",
         ("is_large", admin.BooleanFieldListFilter),
         "trip",
+        "owner",
     ]
     search_fields = ["title", "payer__name", "trip__name"]
     date_hierarchy = "expense_date"
     ordering = ["-expense_date", "pk"]
     list_per_page = 20
     # Поездка и плательщик для каждой строки — тем же запросом.
-    list_select_related = ["trip", "payer"]
+    list_select_related = ["trip", "payer", "owner"]
     filter_horizontal = ["split_between"]
     readonly_fields = ["large"]
     fieldsets = [
@@ -68,9 +77,16 @@ class ExpenseAdmin(admin.ModelAdmin):
         ("Кто платил и на кого делится", {
             "fields": ["expense_date", "payer", "split_between"],
         }),
-        ("Статус и чек", {"fields": ["status", "large", "receipt"]}),
+        ("Автор, статус и чек", {
+            "fields": ["owner", "status", "large", "receipt"],
+        }),
     ]
     actions = ["cancel_expenses", "restore_expenses"]
+
+    def save_model(self, request, obj, form, change):
+        if not obj.owner_id:
+            obj.owner = request.user
+        super().save_model(request, obj, form, change)
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         # В выпадающем списке у участника пишется и поездка,

@@ -308,6 +308,7 @@ class CsrfTests(ProjectDataMixin, TestCase):
 
     def setUp(self):
         self.client = Client(enforce_csrf_checks=True)
+        self.client.force_login(self.owner)
 
     def test_post_without_token(self):
         urls = ["/expenses/create/", "/expenses/3/edit/",
