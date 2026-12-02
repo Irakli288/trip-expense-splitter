@@ -3,7 +3,6 @@ from django.urls import path, reverse_lazy
 
 from . import views
 from .forms import (
-    LoginForm,
     StyledPasswordChangeForm,
     StyledPasswordResetForm,
     StyledSetPasswordForm,
@@ -12,16 +11,8 @@ from .forms import (
 app_name = "users"
 
 urlpatterns = [
-    # Вход и выход: представления Django, свои только шаблоны и форма.
-    path(
-        "login/",
-        auth_views.LoginView.as_view(
-            template_name="registration/login.html",
-            form_class=LoginForm,
-            extra_context={"title": "Вход"},
-        ),
-        name="login",
-    ),
+    # Вход и выход: представления Django (вход — с поправкой контекста).
+    path("login/", views.UserLoginView.as_view(), name="login"),
     # Выход в Django 5 работает только по POST (кнопка в меню).
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     path("register/", views.RegisterView.as_view(), name="register"),

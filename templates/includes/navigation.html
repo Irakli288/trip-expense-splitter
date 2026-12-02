@@ -1,11 +1,11 @@
 {% load static %}
 <nav class="navbar navbar-expand bg-primary mb-4" data-bs-theme="dark">
-    <div class="container">
+    <div class="container-fluid px-4">
         <a class="navbar-brand d-flex align-items-center" href="{% url 'homepage:index' %}">
             <img src="{% static 'homepage/img/logo.png' %}" alt="Логотип сервиса" class="splitter-logo">
             {{ site_name }}
         </a>
-        <div class="navbar-nav flex-wrap">
+        <div class="navbar-nav">
             <a class="nav-link {% if request.resolver_match.app_name == 'homepage' %}active{% endif %}" href="{% url 'homepage:index' %}">Главная</a>
             <a class="nav-link {% if request.resolver_match.app_name == 'trips' %}active{% endif %}" href="{% url 'trips:list' %}">Поездки <span class="badge bg-light text-primary">{{ trips_count }}</span></a>
             <a class="nav-link {% if request.resolver_match.app_name == 'expenses' and request.resolver_match.url_name != 'statistics' %}active{% endif %}" href="{% url 'expenses:list' %}">Расходы</a>
@@ -15,7 +15,7 @@
             {% endif %}
         </div>
         {# Правая часть меню зависит от того, вошел ли пользователь (переменную user дает процессор auth). #}
-        <div class="navbar-nav ms-auto align-items-center flex-wrap user-menu">
+        <div class="navbar-nav ms-auto align-items-center user-menu small">
             {% if user.is_authenticated %}
                 <span class="navbar-text text-white me-2">
                     {{ user.name|default:user.username }}

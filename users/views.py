@@ -1,11 +1,31 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.views import LoginView
 from django.contrib.messages.views import SuccessMessageMixin
 from django.urls import reverse_lazy
 from django.views.generic import CreateView, TemplateView, UpdateView
 
+from splitter.context_processors import SITE_NAME
 from splitter.utils import DataMixin
 
-from .forms import CustomUserCreationForm, UserProfileForm
+from .forms import CustomUserCreationForm, LoginForm, UserProfileForm
+
+
+class UserLoginView(DataMixin, LoginView):
+    """Вход: проверку логина, пароля и создание сессии делает LoginView.
+
+    LoginView кладет в контекст site_name — домен сайта (127.0.0.1:8000),
+    и он перекрыл бы название сервиса в меню и во вкладке. Возвращаем
+    название сервиса.
+    """
+
+    form_class = LoginForm
+    template_name = "registration/login.html"
+    title_page = "Вход"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["site_name"] = SITE_NAME
+        return context
 
 
 class RegisterView(DataMixin, CreateView):

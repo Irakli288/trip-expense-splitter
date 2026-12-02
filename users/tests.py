@@ -123,6 +123,15 @@ class LoginLogoutTests(TestCase):
         response = self.client.get("/")
         self.assertFalse(response.context["user"].is_authenticated)
 
+    def test_login_page_keeps_site_name(self):
+        response = self.client.get("/users/login/")
+        self.assertEqual(response.context["site_name"],
+                         "Сервис расходов поездки")
+        self.assertContains(
+            response, "<title>Вход – Сервис расходов поездки</title>",
+            html=True,
+        )
+
     def test_wrong_password(self):
         response = self.client.post(
             "/users/login/", {"username": "anna", "password": "wrong"}
