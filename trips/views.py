@@ -19,7 +19,9 @@ class TripListView(DataMixin, ListView):
 
     def get_queryset(self):
         self.query = self.request.GET.get("q", "").strip()
-        trips_data = Trip.objects.with_totals()
+        # Порядок задаем явно: в запросе с GROUP BY Django не применяет
+        # Meta.ordering, а без порядка страницы списка могут «плыть».
+        trips_data = Trip.objects.with_totals().order_by("start_date", "pk")
         if self.query:
             trips_data = trips_data.filter(text_search(self.query, "name"))
         return trips_data
