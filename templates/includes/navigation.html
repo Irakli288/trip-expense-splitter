@@ -14,5 +14,24 @@
                 <a class="nav-link" href="{% url 'admin:index' %}">Админка</a>
             {% endif %}
         </div>
+        {# Правая часть меню зависит от того, вошел ли пользователь (переменную user дает процессор auth). #}
+        <div class="navbar-nav ms-auto align-items-center flex-wrap user-menu">
+            {% if user.is_authenticated %}
+                <span class="navbar-text text-white me-2">
+                    {{ user.name|default:user.username }}
+                    {% if is_manager %}<span class="badge bg-warning text-dark">Менеджер</span>{% endif %}
+                </span>
+                <a class="nav-link {% if request.resolver_match.view_name == 'users:profile' %}active{% endif %}" href="{% url 'users:profile' %}">Мой профиль</a>
+                <a class="nav-link {% if request.resolver_match.view_name == 'users:password_change' %}active{% endif %}" href="{% url 'users:password_change' %}">Сменить пароль</a>
+                {# Выход меняет состояние (сессию), поэтому это POST-форма с CSRF-токеном. #}
+                <form method="post" action="{% url 'users:logout' %}" class="ms-2">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-light">Выйти</button>
+                </form>
+            {% else %}
+                <a class="nav-link {% if request.resolver_match.view_name == 'users:login' %}active{% endif %}" href="{% url 'users:login' %}">Войти</a>
+                <a class="btn btn-sm btn-light ms-2" href="{% url 'users:register' %}">Регистрация</a>
+            {% endif %}
+        </div>
     </div>
 </nav>

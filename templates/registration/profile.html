@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <div class="row justify-content-center">
+        <div class="col-md-7 col-lg-6">
+            <h1 class="h3 mb-3">{{ title }}</h1>
+            <form method="post" class="card card-body auth-form" novalidate>
+                {% csrf_token %}
+                {# Логин только показываем: его нет среди полей формы, изменить его нельзя. #}
+                <div class="mb-3">
+                    <label class="form-label" for="login">Логин:</label>
+                    <input type="text" id="login" class="form-control" value="{{ object.username }}" readonly>
+                </div>
+                {% include "registration/includes/form_fields.html" %}
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="submit" class="btn btn-primary">Сохранить изменения</button>
+                    <a href="{% url 'users:password_change' %}" class="btn btn-outline-secondary">Сменить пароль</a>
+                </div>
+            </form>
+            <p class="text-body-secondary mt-3">
+                В сервисе с {{ object.date_joined|date:"d.m.Y" }}.
+                Добавлено расходов: {{ object.expenses.count }}.
+            </p>
+        </div>
+    </div>
+{% endblock %}

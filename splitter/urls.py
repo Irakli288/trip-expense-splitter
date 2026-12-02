@@ -24,6 +24,7 @@ urlpatterns = [
     path("", include("homepage.urls")),
     path("trips/", include("trips.urls")),
     path("expenses/", include("expenses.urls")),
+    path("users/", include("users.urls")),
 ]
 
 # В режиме разработки загруженные файлы раздает сам Django.
