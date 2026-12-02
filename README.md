@@ -116,18 +116,18 @@ View-функции больше не собирают HTML-строки: они
 
 ### Страницы и URL
 
-| URL | Имя маршрута | View-функция | Шаблон |
+| URL | Имя маршрута | Представление | Шаблон |
 |---|---|---|---|
-| `/` | `homepage:index` | `homepage.views.index` | `homepage/index.html` |
-| `/trips/` | `trips:list` | `trips.views.trips` | `trips/trip_list.html` |
-| `/trips/<slug:slug>/` | `trips:detail` | `trips.views.trip_detail` | `trips/trip_detail.html` |
+| `/` | `homepage:index` | `homepage.views.HomePageView` (TemplateView) | `homepage/index.html` |
+| `/trips/` | `trips:list` | `trips.views.TripListView` (ListView) | `trips/trip_list.html` |
+| `/trips/<slug:slug>/` | `trips:detail` | `trips.views.TripDetailView` (DetailView по slug) | `trips/trip_detail.html` |
 | `/trips/<slug:slug>/settlement/` | `trips:settlement` | `trips.views.trip_settlement` | `trips/trip_settlement.html` |
 | `/trips/<int:trip_id>/` | `trips:by_id` | `trips.views.trip_by_id` | перенаправление на `/trips/<slug>/` |
-| `/expenses/` | `expenses:list` | `expenses.views.expenses` | `expenses/expense_list.html` |
+| `/expenses/` | `expenses:list` | `expenses.views.ExpenseListView` (ListView) | `expenses/expense_list.html` |
 | `/expenses/statistics/` | `expenses:statistics` | `expenses.views.statistics` | `expenses/statistics.html` |
-| `/expenses/<int:expense_id>/` | `expenses:detail` | `expenses.views.expense_detail` | `expenses/expense_detail.html` |
-| `/expenses/create/` | `expenses:create` | `expenses.views.expense_create` | `expenses/expense_form.html` |
-| `/expenses/<int:expense_id>/edit/` | `expenses:update` | `expenses.views.expense_update` | `expenses/expense_form.html` |
+| `/expenses/<int:expense_id>/` | `expenses:detail` | `expenses.views.ExpenseDetailView` (DetailView) | `expenses/expense_detail.html` |
+| `/expenses/create/` | `expenses:create` | `expenses.views.ExpenseCreateView` (CreateView) | `expenses/expense_form.html` |
+| `/expenses/<int:expense_id>/edit/` | `expenses:update` | `expenses.views.ExpenseUpdateView` (UpdateView) | `expenses/expense_form.html` |
 | `/expenses/<int:expense_id>/cancel/` | `expenses:cancel` | `expenses.views.expense_cancel` (только POST) | перенаправление на страницу расхода |
 | `/media/...` | — | раздача загруженных файлов при `DEBUG` | — |
 | `/admin/` | `admin:index` | админка Django | шаблоны `django.contrib.admin` |
@@ -817,6 +817,62 @@ POST-форма с `{% csrf_token %}`. Открыть адрес отмены в
 - папка `media/` в `.gitignore`: загруженные файлы не попадают в Git;
 - в админке поле есть в группе «Статус и чек».
 
+## Классовые представления (ПР13)
+
+Страницы списков, карточек и форм переведены с функций (FBV) на классы
+(CBV). Маршруты, их имена и шаблоны не изменились, поэтому все ссылки
+`{% url %}` работают как раньше.
+
+| Класс | Базовый класс | Что делает |
+|---|---|---|
+| `homepage.views.HomePageView` | `TemplateView` | главная; сводку добавляет `get_context_data()` |
+| `trips.views.TripListView` | `ListView` | поездки, поиск `?q=`, страницы по 5 |
+| `trips.views.TripDetailView` | `DetailView` | поездка по `slug` (`slug_field`, `slug_url_kwarg`) |
+| `expenses.views.ExpenseListView` | `ListView` | расходы: форма фильтра, сортировка, итог, страницы |
+| `expenses.views.ExpenseDetailView` | `DetailView` | карточка расхода (`pk_url_kwarg = "expense_id"`) |
+| `expenses.views.ExpenseCreateView` | `CreateView` | новый расход, поездка из `?trip=` через `get_form_kwargs()` |
+| `expenses.views.ExpenseUpdateView` | `UpdateView` | изменение расхода той же формой `ExpenseForm` |
+
+Функциями остались страницы, которым классы ничего не дают: статистика,
+расчет поездки, перенаправление со старого адреса поездки и отмена
+расхода (`@require_POST`, меняет статус, запись не удаляется).
+
+- **Выборка** задается в `get_queryset()`: в списке расходов там
+  проверяется `ExpenseFilterForm` (один раз, результат хранится
+  в `self.filter_valid`) и применяются фильтры и сортировка.
+  В карточках `get_queryset()` добавляет `select_related()`.
+- **Дополнительный контекст**: постоянное описание страницы — через
+  `extra_context`, итоги по найденным расходам и форма — через
+  `get_context_data()` (итог считается по `self.object_list`, то есть
+  по всей выборке, а не по странице).
+- **Формы**: `ExpenseForm` из ПР11 и все ее проверки не менялись.
+  Сообщение после сохранения дает `SuccessMessageMixin`, переход
+  после сохранения — `Expense.get_absolute_url()`. Несуществующий
+  расход или поездка — ответ 404 от `DetailView`/`UpdateView`.
+- **Пагинация**: `paginate_by` берется из примеси. Блок навигации вынесен
+  в общий шаблон `templates/includes/pagination.html` и использует
+  `is_paginated`, `page_obj` и тег `{% querystring %}`, поэтому фильтры
+  и сортировка сохраняются при переходе между страницами. `allow_empty`
+  оставлен `True`: пустой результат поиска — сообщение, а не 404.
+
+### Примесь `DataMixin` (`splitter/utils.py`)
+
+Общие для всех классов операции вынесены в примесь:
+
+- `title_page` — заголовок страницы; попадает в шаблон как `title`,
+  а `base.html` выводит его во вкладке: «Расходы – Сервис расходов
+  поездки». Заголовки, зависящие от объекта («Поездка: …», «Расход
+  «…»»), передаются через `get_mixin_context(context, title=...)`;
+- `paginate_by = 5` — одно число записей на странице для всех списков;
+- `paginate_queryset()` — разбивка через `Paginator.get_page()`: номер
+  страницы `?page=abc` или `?page=100` заменяется ближайшей страницей,
+  а не дает 404 (как было в ПР9–ПР11);
+- в `__init__()` заголовок кладется в копию `extra_context`, а не в общий
+  словарь класса, иначе заголовок одной страницы попадал бы на другие.
+
+Примесь записывается первой: `class ExpenseListView(DataMixin, ListView)`,
+чтобы ее атрибуты находились раньше атрибутов `ListView` (порядок MRO).
+
 ## Объектная модель (ПР3)
 
 Классы находятся в пакете `models` и импортируются из него:
@@ -935,13 +991,15 @@ trip-expense-splitter/
 │   ├── urls.py             # корневые маршруты
 │   ├── search.py           # поиск без учета регистра (кириллица)
 │   ├── context_processors.py   # название сайта и число поездок (ПР10)
+│   ├── utils.py            # примесь DataMixin для CBV (ПР13)
 │   ├── asgi.py
 │   └── wsgi.py
 ├── templates/              # шаблоны уровня проекта
 │   ├── base.html
 │   ├── 404.html
 │   └── includes/
-│       └── navigation.html
+│       ├── navigation.html
+│       └── pagination.html # навигация по страницам списков (ПР13)
 ├── homepage/               # Django-приложение: главная и статика
 │   ├── static/homepage/
 │   │   ├── css/style.css
@@ -984,9 +1042,10 @@ trip-expense-splitter/
 │   │       ├── category_badge.html
 │   │       └── status_badge.html
 │   ├── urls.py
-│   ├── views.py
+│   ├── views.py            # классовые представления (ПР13)
 │   ├── tests.py
-│   └── test_forms.py       # тесты форм (ПР11)
+│   ├── test_forms.py       # тесты форм (ПР11)
+│   └── test_views.py       # тесты CBV и DataMixin (ПР13)
 ├── models/                 # классы предметной области (ПР3)
 │   ├── __init__.py         # импорт классов из пакета
 │   ├── trips.py            # Trip и функции работы с поездками
@@ -1082,6 +1141,10 @@ trip-expense-splitter/
   поездки, участники из поездки, нет дубликата среди действующих
   расходов), отмена расхода POST-запросом со сменой статуса, CSRF,
   загрузка и показ фото чека.
+- **ПР13** — классовые представления: `TemplateView`, `ListView`,
+  `DetailView` (в том числе по `slug`), `CreateView`, `UpdateView`,
+  пагинация средствами `ListView`, дополнительный контекст,
+  примесь `DataMixin` с заголовками страниц и общей пагинацией.
 
 ## Требования
 
@@ -1143,7 +1206,7 @@ python main.py
 
 ```bash
 pytest -v                  # тесты предметной области (ПР1–ПР3) и базы ПР7
-python manage.py test      # тесты моделей, страниц, админки и форм (ПР5–ПР11)
+python manage.py test      # тесты моделей, страниц, админки, форм и CBV (ПР5–ПР13)
 ```
 
 Тесты проверяют создание объектов и значения атрибутов, методы и `__str__`
@@ -1171,6 +1234,11 @@ Django, которую заполняет тот же перенос JSON → б
 с самим собой, 404, отмену (POST, 405 на GET, 404 на повтор), отказ
 POST без CSRF-токена и загрузку фото чека (картинка, не картинка,
 неверное расширение, большой файл).
+Тесты ПР13 (`expenses/test_views.py`) проверяют, что страницы обслуживают
+нужные классы и примесь стоит первой, заголовки вкладок из `DataMixin`
+и то, что они не перетекают между страницами, пагинацию списков
+расходов и поездок, сохранение фильтров в ссылках страниц, обработку
+неверного номера страницы и работу форм через `CreateView`/`UpdateView`.
 
 ## Проверка качества кода
 
