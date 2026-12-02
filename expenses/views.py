@@ -1,13 +1,15 @@
 import math
 from decimal import Decimal
 
-from django.core.paginator import Paginator
+from django.contrib import messages
+from django.contrib.messages.views import SuccessMessageMixin
 from django.db.models import Avg, Count, F, Max, Q, Sum
 from django.db.models.functions import Coalesce
-from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from splitter.utils import DataMixin
 from trips.models import BUDGET_WARNING_SHARE, Participant, Trip
 
 from .forms import (
@@ -19,7 +21,6 @@ from .forms import (
 from .models import Expense, Status
 
 DEFAULT_MIN_TOTAL = 5000
-EXPENSES_PER_PAGE = 5
 
 
 def parse_number(text, default=0, number_type=float):
@@ -38,118 +39,158 @@ def parse_number(text, default=0, number_type=float):
     return value
 
 
-def expenses(request):
-    # Форма проверяет параметры из адреса. Без параметров форма
-    # не связана с данными (is_bound = False): это первое открытие.
-    form = ExpenseFilterForm(request.GET or None)
-    form_valid = form.is_bound and form.is_valid()
-    filters = form.cleaned_data if form_valid else {}
-    trip = filters.get("trip")
-    category = filters.get("category")
-    status = filters.get("status")
-    min_amount = filters.get("min_amount")
-    query = filters.get("q")
-    sort = filters.get("sort") or DEFAULT_SORT
+class ExpenseListView(DataMixin, ListView):
+    """Список расходов с поиском, фильтрами, сортировкой и страницами.
 
-    # Поездку и плательщика берем тем же запросом, что и расходы.
-    found = Expense.objects.with_relations()
-    # Фильтры применяются только после успешной проверки формы.
-    if trip:
-        found = found.for_trip(trip.pk)
-    if status:
-        found = found.filter(status=status)
-    if category:
-        found = found.filter(category=category)
-    if min_amount:
-        found = found.filter(amount__gte=min_amount)
-    if query:
-        # Ищем в названии расхода, имени плательщика и названии поездки.
-        found = found.search(query)
-    found = found.order_by(*SORT_OPTIONS[sort][1])
+    Число расходов на странице (5) задает примесь DataMixin,
+    разбивку на страницы делает сам ListView.
+    """
 
-    # В итог входят только действующие расходы из найденных.
-    summary = found.aggregate(
-        expenses_count=Count("pk"),
-        cancelled_count=Count("pk", filter=Q(status=Status.CANCELLED)),
-        expenses_total=Coalesce(
-            Sum("amount", filter=Q(status=Status.ACTIVE)), Decimal("0")
-        ),
-    )
-    # Неправильный номер страницы (?page=abc или ?page=100)
-    # заменяется ближайшей существующей страницей. Номер страницы
-    # не входит в форму: это не условие отбора, а часть пагинации.
-    page_obj = Paginator(found, EXPENSES_PER_PAGE).get_page(
-        request.GET.get("page")
-    )
-    context = {
-        "form": form,
+    model = Expense
+    template_name = "expenses/expense_list.html"
+    # Под этим именем записи текущей страницы попадают в шаблон.
+    context_object_name = "expenses"
+    title_page = "Расходы"
+    extra_context = {
+        "page_description": "Поиск, отбор и сортировка расходов всех поездок.",
+    }
+
+    def get_queryset(self):
+        # Форма проверяет параметры из адреса. Без параметров форма
+        # не связана с данными (is_bound = False): это первое открытие.
+        self.filter_form = ExpenseFilterForm(self.request.GET or None)
+        # Проверяем форму один раз и запоминаем результат.
+        self.filter_valid = (
+            self.filter_form.is_bound and self.filter_form.is_valid()
+        )
+        filters = self.filter_form.cleaned_data if self.filter_valid else {}
+        trip = filters.get("trip")
+        category = filters.get("category")
+        status = filters.get("status")
+        min_amount = filters.get("min_amount")
+        query = filters.get("q")
+        sort = filters.get("sort") or DEFAULT_SORT
+
+        # Поездку и плательщика берем тем же запросом, что и расходы.
+        found = Expense.objects.with_relations()
+        # Фильтры применяются только после успешной проверки формы.
+        if trip:
+            found = found.for_trip(trip.pk)
+        if status:
+            found = found.filter(status=status)
+        if category:
+            found = found.filter(category=category)
+        if min_amount:
+            found = found.filter(amount__gte=min_amount)
+        if query:
+            # Ищем в названии расхода, имени плательщика и поездке.
+            found = found.search(query)
+        return found.order_by(*SORT_OPTIONS[sort][1])
+
+    def get_context_data(self, **kwargs):
+        # Стандартный контекст ListView: expenses, page_obj,
+        # paginator и is_paginated.
+        context = super().get_context_data(**kwargs)
+        # Итог по всем найденным расходам, а не только по странице.
+        # object_list — уже отфильтрованная выборка из get_queryset(),
+        # поэтому фильтры заново не применяются.
+        context["summary"] = self.object_list.aggregate(
+            expenses_count=Count("pk"),
+            cancelled_count=Count("pk", filter=Q(status=Status.CANCELLED)),
+            expenses_total=Coalesce(
+                Sum("amount", filter=Q(status=Status.ACTIVE)), Decimal("0")
+            ),
+        )
+        context["form"] = self.filter_form
         # Форма заполнена, но с ошибками: показываем предупреждение.
-        "filter_error": form.is_bound and not form_valid,
-        "expenses": page_obj.object_list,
-        "page_obj": page_obj,
-        "summary": summary,
-    }
-    return render(request, "expenses/expense_list.html", context)
+        context["filter_error"] = (
+            self.filter_form.is_bound and not self.filter_valid
+        )
+        return context
 
 
-def expense_detail(request, expense_id):
-    try:
-        expense = Expense.objects.with_relations().get(pk=expense_id)
-    except Expense.DoesNotExist:
-        expense = None
-    shares = list(expense.split_between.order_by("pk")) if expense else []
-    context = {
-        "expense": expense,
-        "shares": shares,
-        "share": expense.get_share(len(shares)) if shares else 0,
-    }
-    return render(
-        request,
-        "expenses/expense_detail.html",
-        context,
-        status=404 if expense is None else 200,
-    )
+class ExpenseDetailView(DataMixin, DetailView):
+    """Карточка расхода. Нет такого расхода — страница 404."""
+
+    model = Expense
+    template_name = "expenses/expense_detail.html"
+    context_object_name = "expense"
+    # В адресе номер расхода называется expense_id, а не pk.
+    pk_url_kwarg = "expense_id"
+
+    def get_queryset(self):
+        # Поездку и плательщика загружаем тем же запросом.
+        return Expense.objects.with_relations()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        shares = list(self.object.split_between.order_by("pk"))
+        return self.get_mixin_context(
+            context,
+            title=f"Расход «{self.object.title}»",
+            shares=shares,
+            share=self.object.get_share(len(shares)) if shares else 0,
+        )
 
 
-def expense_create(request):
-    """Новый расход. С адреса ?trip=<номер> поездка уже выбрана."""
-    trip = None
-    trip_id = request.GET.get("trip", "")
-    if trip_id.isdigit():
-        trip = get_object_or_404(Trip, pk=trip_id)
-    if request.method == "POST":
-        # Связываем форму с данными и файлами, которые прислал браузер.
-        form = ExpenseForm(request.POST, request.FILES, trip=trip)
-        # Сохраняем только после всех проверок формы и модели.
-        if form.is_valid():
-            # save() создает запись и заполняет связь split_between.
-            expense = form.save()
-            messages.success(request, f"Расход «{expense.title}» добавлен.")
-            return redirect(expense)
-    else:
-        # GET: пустая форма (дата по умолчанию — сегодня).
-        form = ExpenseForm(trip=trip)
-    context = {"form": form, "trip": trip}
-    return render(request, "expenses/expense_form.html", context)
+class ExpenseCreateView(DataMixin, SuccessMessageMixin, CreateView):
+    """Новый расход. С адреса ?trip=<номер> поездка уже выбрана.
+
+    Форма, ее проверки (даты, участники, дубликаты) и шаблон остались
+    из ПР11. CreateView сам показывает пустую форму на GET, проверяет
+    ее на POST и сохраняет расход. После сохранения — переход на
+    страницу расхода (адрес дает Expense.get_absolute_url()).
+    """
+
+    model = Expense
+    form_class = ExpenseForm
+    template_name = "expenses/expense_form.html"
+    title_page = "Новый расход"
+    success_message = "Расход «%(title)s» добавлен."
+
+    def get_trip(self):
+        """Поездка из адреса ?trip=<номер> или None."""
+        trip_id = self.request.GET.get("trip", "")
+        if not trip_id.isdigit():
+            return None
+        return get_object_or_404(Trip, pk=trip_id)
+
+    def get_form_kwargs(self):
+        # ExpenseForm принимает поездку отдельным аргументом.
+        kwargs = super().get_form_kwargs()
+        kwargs["trip"] = self.trip
+        return kwargs
+
+    def get(self, request, *args, **kwargs):
+        self.trip = self.get_trip()
+        return super().get(request, *args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        self.trip = self.get_trip()
+        return super().post(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(context, trip=self.trip)
 
 
-def expense_update(request, expense_id):
+class ExpenseUpdateView(DataMixin, SuccessMessageMixin, UpdateView):
     """Редактирование расхода. Нет такого расхода — страница 404."""
-    expense = get_object_or_404(
-        Expense.objects.select_related("trip"), pk=expense_id
-    )
-    if request.method == "POST":
-        # instance: форма меняет этот расход, а не создает новый.
-        form = ExpenseForm(request.POST, request.FILES, instance=expense)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Изменения сохранены.")
-            return redirect(expense)
-    else:
-        # GET: поля заполнены текущими значениями расхода.
-        form = ExpenseForm(instance=expense)
-    context = {"form": form, "expense": expense, "trip": expense.trip}
-    return render(request, "expenses/expense_form.html", context)
+
+    model = Expense
+    form_class = ExpenseForm
+    template_name = "expenses/expense_form.html"
+    context_object_name = "expense"
+    pk_url_kwarg = "expense_id"
+    title_page = "Изменить расход"
+    success_message = "Изменения сохранены."
+
+    def get_queryset(self):
+        return Expense.objects.select_related("trip")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(context, trip=self.object.trip)
 
 
 @require_POST

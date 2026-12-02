@@ -217,10 +217,12 @@ class ExpensePagesTests(ProjectDataMixin, TestCase):
         self.assertContains(response, "по 8\xa0500,00 ₽ с каждого")
 
     def test_missing_expense(self):
-        response = self.client.get("/expenses/999/")
-        self.assertContains(
-            response, "Расход не найден", status_code=404
-        )
+        # DetailView сам отвечает 404, если расхода нет.
+        for url in ("/expenses/999/", "/expenses/999/edit/"):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 404)
+                self.assertTemplateUsed(response, "404.html")
 
     def test_statistics(self):
         response = self.client.get("/expenses/statistics/")

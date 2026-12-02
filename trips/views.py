@@ -1,52 +1,73 @@
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.generic import DetailView, ListView
 
 import models as domain
 from models.settlement import get_settlement_status
 from expenses.choices import Status
 from splitter.search import text_search
+from splitter.utils import DataMixin
 
 from .models import Trip
 
 
-def trips(request):
-    # Поиск поездки по части названия: ?q=казань.
-    query = request.GET.get("q", "").strip()
-    trips_data = Trip.objects.with_totals()
-    if query:
-        trips_data = trips_data.filter(text_search(query, "name"))
-    context = {"trips": trips_data, "query": query}
-    return render(request, "trips/trip_list.html", context)
+class TripListView(DataMixin, ListView):
+    """Список поездок с поиском по части названия: ?q=казань."""
+
+    template_name = "trips/trip_list.html"
+    context_object_name = "trips"
+    title_page = "Поездки"
+
+    def get_queryset(self):
+        self.query = self.request.GET.get("q", "").strip()
+        # Порядок задаем явно: в запросе с GROUP BY Django не применяет
+        # Meta.ordering, а без порядка страницы списка могут «плыть».
+        trips_data = Trip.objects.with_totals().order_by("start_date", "pk")
+        if self.query:
+            trips_data = trips_data.filter(text_search(self.query, "name"))
+        return trips_data
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        return self.get_mixin_context(context, query=self.query)
 
 
 def trip_by_id(request, trip_id):
     """Старые адреса /trips/1/ ведут на новые /trips/poezdka-v-kazan/."""
-    trip = Trip.objects.filter(pk=trip_id).only("slug").first()
-    if trip is None:
-        return render(request, "trips/trip_detail.html", status=404)
+    trip = get_object_or_404(Trip.objects.only("slug"), pk=trip_id)
     return redirect(trip, permanent=True)
 
 
-def trip_detail(request, slug):
-    trip = Trip.objects.with_totals().filter(slug=slug).first()
-    context = {"trip": trip}
-    if trip is not None:
-        context.update({
-            "participants": trip.participants.all(),
-            # select_related("payer") забирает плательщика тем же запросом,
-            # иначе на каждую строку таблицы был бы еще один запрос.
+class TripDetailView(DataMixin, DetailView):
+    """Страница поездки. Поездку ищем не по номеру, а по slug из адреса."""
+
+    template_name = "trips/trip_detail.html"
+    context_object_name = "trip"
+    # Поле модели, по которому ищем поездку...
+    slug_field = "slug"
+    # ...и имя параметра в адресе <slug:slug>/.
+    slug_url_kwarg = "slug"
+
+    def get_queryset(self):
+        # with_totals() добавляет сумму расходов для бейджа бюджета.
+        return Trip.objects.with_totals()
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        trip = self.object
+        return self.get_mixin_context(
+            context,
+            # Заголовок зависит от поездки, поэтому задаем его здесь.
+            title=f"Поездка: {trip.name}",
+            participants=trip.participants.all(),
+            # select_related("payer") забирает плательщика тем же
+            # запросом, иначе на каждую строку был бы еще один запрос.
             # Отмененные расходы тоже показываем, но серым цветом.
-            "expenses": trip.expenses.select_related("payer"),
+            expenses=trip.expenses.select_related("payer"),
             # Участники, которые не оплатили ни одного действующего расхода.
-            "not_paid": trip.participants.exclude(
+            not_paid=trip.participants.exclude(
                 paid_expenses__status=Status.ACTIVE
             ),
-        })
-    return render(
-        request,
-        "trips/trip_detail.html",
-        context,
-        status=404 if trip is None else 200,
-    )
+        )
 
 
 def load_settlement(record):

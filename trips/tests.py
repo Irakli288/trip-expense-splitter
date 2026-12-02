@@ -228,10 +228,8 @@ class TripPagesTests(ProjectDataMixin, TestCase):
 
     def test_missing_trip(self):
         response = self.client.get("/trips/999/")
-        self.assertTemplateUsed(response, "trips/trip_detail.html")
-        self.assertContains(
-            response, "Поездка не найдена", status_code=404
-        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, "404.html")
 
     def test_missing_trip_settlement(self):
         response = self.client.get("/trips/net-takoi/settlement/")
@@ -240,10 +238,10 @@ class TripPagesTests(ProjectDataMixin, TestCase):
         )
 
     def test_missing_slug(self):
+        # DetailView не нашел поездку по slug — ответ 404.
         response = self.client.get("/trips/net-takoi/")
-        self.assertContains(
-            response, "Поездка не найдена", status_code=404
-        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, "404.html")
 
     def test_query_counts(self):
         """Число запросов страницы не растет вместе с числом записей.
@@ -251,7 +249,8 @@ class TripPagesTests(ProjectDataMixin, TestCase):
         Один из запросов на каждой странице — число поездок для меню.
         """
         pages = {
-            "/trips/": 2,
+            # Поездки, их общее число для пагинатора и число для меню.
+            "/trips/": 3,
             "/trips/poezdka-v-kazan/": 5,
             "/trips/poezdka-v-kazan/settlement/": 5,
         }
