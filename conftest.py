@@ -17,21 +17,20 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.test import Client
 
-from expenses.models import Category, Expense, Status
+from db.testing import (
+    TEST_PASSWORD,
+    TRIP_END,
+    TRIP_START,
+    make_expense,
+)
+from expenses.models import Category, Status
 from trips.models import Participant, Trip
 
 # get_user_model() берет модель из AUTH_USER_MODEL (users.User).
 User = get_user_model()
 
-TEST_PASSWORD = "test_password123"
-# Даты тестовой поездки заданы явно: результат тестов
-# не зависит от того, в какой день их запускают.
-TRIP_START = date(2026, 7, 1)
-TRIP_END = date(2026, 7, 5)
-
 
 # ---------- Пользователи ----------
-
 @pytest.fixture
 def user(db):
     """Тестовый пользователь. create_user() сохраняет хеш пароля."""
@@ -75,7 +74,6 @@ def manager(db):
 
 
 # ---------- Поездки и участники ----------
-
 @pytest.fixture
 def trip(db):
     """Поездка с 1 по 5 июля 2026 года и бюджетом 50 000 ₽."""
@@ -109,23 +107,6 @@ def another_trip(db):
 
 
 # ---------- Расходы ----------
-
-def make_expense(owner, trip, people, **fields):
-    """Создает расход и делит его между участниками people."""
-    values = {
-        "title": "Билеты на поезд",
-        "amount": Decimal("3000.00"),
-        "category": Category.TRANSPORT,
-        "expense_date": TRIP_START,
-        "payer": people[0],
-        "status": Status.ACTIVE,
-    }
-    values.update(fields)
-    expense = Expense.objects.create(owner=owner, trip=trip, **values)
-    expense.split_between.set(people)
-    return expense
-
-
 @pytest.fixture
 def expense(user, trip, participants):
     """Действующий расход пользователя user."""
@@ -174,7 +155,6 @@ def expense_data(trip, participants):
 
 
 # ---------- Клиенты ----------
-
 @pytest.fixture
 def authenticated_client(client, user):
     """Клиент, вошедший как user. force_login() не проверяет пароль."""

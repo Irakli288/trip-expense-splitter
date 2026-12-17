@@ -7,12 +7,35 @@ JSON → временная база SQLite (как в ПР7) → тестова
 """
 
 import tempfile
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from db import import_json, import_sqlite_to_orm
+from expenses.models import Category, Expense, Status
 
 
 TEST_PASSWORD = "test-pass-2026"
+# Даты поездки из фикстуры trip (conftest.py). Заданы явно:
+# результат тестов не зависит от дня, в который их запускают.
+TRIP_START = date(2026, 7, 1)
+TRIP_END = date(2026, 7, 5)
+
+
+def make_expense(owner, trip, people, **fields):
+    """Создает расход и делит его между участниками people."""
+    values = {
+        "title": "Билеты на поезд",
+        "amount": Decimal("3000.00"),
+        "category": Category.TRANSPORT,
+        "expense_date": TRIP_START,
+        "payer": people[0],
+        "status": Status.ACTIVE,
+    }
+    values.update(fields)
+    expense = Expense.objects.create(owner=owner, trip=trip, **values)
+    expense.split_between.set(people)
+    return expense
 
 
 class ProjectDataMixin:
