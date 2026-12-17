@@ -13,9 +13,9 @@ from PIL import Image
 
 from db.testing import ProjectDataMixin
 
-from .forms import ExpenseFilterForm, ExpenseForm
-from .models import Category, Expense, Status
-from .validators import MAX_RECEIPT_SIZE_MB
+from expenses.forms import ExpenseFilterForm, ExpenseForm
+from expenses.models import Category, Expense, Status
+from expenses.validators import MAX_RECEIPT_SIZE_MB
 
 # Загруженные в тестах файлы складываем во временную папку.
 TEST_MEDIA = tempfile.mkdtemp()

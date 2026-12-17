@@ -17,8 +17,8 @@ from splitter.utils import DataMixin
 from trips.models import Trip
 from trips.views import TripDetailView, TripListView
 
-from .models import Expense
-from .views import (
+from expenses.models import Expense
+from expenses.views import (
     ExpenseCreateView,
     ExpenseDetailView,
     ExpenseListView,

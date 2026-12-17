@@ -13,7 +13,7 @@ from django.test import TestCase
 from db.testing import TEST_PASSWORD, ProjectDataMixin
 from expenses.models import Expense, Status
 
-from .models import User
+from users.models import User
 
 
 def make_user(username, **extra):
