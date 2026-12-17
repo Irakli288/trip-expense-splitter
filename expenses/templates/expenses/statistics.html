@@ -42,7 +42,13 @@
             <ol class="list-group list-group-numbered mb-4">
                 {% for expense in top_expenses %}
                     <li class="list-group-item d-flex justify-content-between">
-                        <a href="{{ expense.get_absolute_url }}">{{ expense.title }}</a>
+                        {# Ссылка только на расход, который пользователь может открыть (как на странице поездки). #}
+                        {# Иначе ссылка вела бы на ответ 404 или на страницу входа (ошибка найдена тестами ПР15). #}
+                        {% if expense.owner_id == user.id or perms.expenses.view_expense %}
+                            <a href="{{ expense.get_absolute_url }}">{{ expense.title }}</a>
+                        {% else %}
+                            <span>{{ expense.title }}</span>
+                        {% endif %}
                         <span>{{ expense.amount|floatformat:"2g" }} ₽</span>
                     </li>
                 {% empty %}
