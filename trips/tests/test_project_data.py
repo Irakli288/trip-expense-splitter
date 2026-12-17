@@ -14,8 +14,8 @@ from db import import_json, import_sqlite_to_orm
 from db.testing import ProjectDataMixin
 from expenses.models import Expense, Status
 
-from .models import Participant, Trip
-from .slugs import make_slug
+from trips.models import Participant, Trip
+from trips.slugs import make_slug
 
 
 class TripModelTests(ProjectDataMixin, TestCase):

@@ -11,7 +11,7 @@ from db.testing import ProjectDataMixin
 from models.expenses import CATEGORIES
 from trips.models import Trip
 
-from .models import Category, Expense, Status
+from expenses.models import Category, Expense, Status
 
 
 class ExpenseModelTests(ProjectDataMixin, TestCase):
